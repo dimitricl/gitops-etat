@@ -3,5 +3,5 @@ resources:
 images:
   - name: site
     # The CI writes both values, in the production branch only.
-    newName: ghcr.io/owner/repository
-    newTag: "0000000000000000000000000000000000000000"
+    newName: ghcr.io/dimitricl/gitops-etat
+    newTag: "0c36e70b0f216b03512a80686190c08f06ee83fe"
