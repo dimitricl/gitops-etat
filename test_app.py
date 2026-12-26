@@ -29,6 +29,7 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn("<html", body)
         self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
+        self.assertIn("connect-src 'self' https://api.github.com;", response.headers["Content-Security-Policy"])
 
     def test_health_and_version(self):
         self.assertEqual(get(app.PUBLIC, "/healthz")[1], "ok")

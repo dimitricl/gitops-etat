@@ -2,8 +2,14 @@
 <html lang="fr">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mon site</title>
+<title>État de la plateforme</title>
 <link rel="stylesheet" href="style.css">
-<h1>Ça marche.</h1>
-<p>Remplace les fichiers du dossier <code>public/</code>, puis fais un <code>git push</code>.</p>
+<script src="status.js" defer></script>
+<h1>État de la plateforme</h1>
+<p>Un <code>git push</code> contrôle, construit et met en ligne chaque site. Cette page est elle-même déployée ainsi.</p>
+<main id="projects"><noscript>JavaScript est nécessaire pour lire l'état sur GitHub.</noscript></main>
+<p>Cette page tourne en version <code id="version">…</code>.</p>
+<p class="note">Lu en direct sur l'API publique de GitHub par ton navigateur, qui n'accepte que 60 lectures par heure.
+« Publiée » veut dire envoyée à Argo CD, qui la met en ligne en moins d'une minute environ.</p>
+<p><a href="https://github.com/dimitricl/plateforme-gitops">Comment ça marche</a></p>
 </html>
