@@ -4,4 +4,4 @@ images:
   - name: site
     # The CI writes both values, in the production branch only.
     newName: ghcr.io/dimitricl/gitops-etat
-    newTag: "a46363416ec88dc03bfa0a17b6793edd9e4c1b4d"
+    newTag: "3f107ba3d576b60f44226e3d5d9f5ed01333e288"
