@@ -1,0 +1,7 @@
+resources:
+  - site.yaml
+images:
+  - name: site
+    # The CI writes both values, in the production branch only.
+    newName: ghcr.io/owner/repository
+    newTag: "0000000000000000000000000000000000000000"

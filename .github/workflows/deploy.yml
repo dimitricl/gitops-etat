@@ -1,0 +1,104 @@
+# Nothing to rename: the image takes the name of the repository.
+# Scan, then tests -> image -> "production" branch. Argo CD, inside the cluster, follows that branch: what fails here is never
+# deployed, and GitHub never reaches the server.
+name: deploy
+on:
+  push:
+    branches-ignore: [production]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}
+
+env:
+  # The template itself is tested, never published.
+  PUBLISH: ${{ github.ref == 'refs/heads/main' && !github.event.repository.is_template }}
+
+jobs:
+  # Sentinelle comes first: when it fails, the next steps and jobs do not run.
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+      image: ${{ steps.changes.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: dimitricl/sentinelle-ci@v1
+        with: {fail-on: high}
+      - name: Unit tests
+        run: python3 -m unittest -v
+      - name: Install kubeconform
+        run: |
+          curl -fsSLo kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  kubeconform.tar.gz" | sha256sum -c
+          sudo tar -xzf kubeconform.tar.gz -C /usr/local/bin kubeconform
+      - name: Validate the manifests
+        shell: bash # with pipefail: a failed render is an error
+        run: kubectl kustomize k8s | kubeconform -strict -summary -kubernetes-version 1.37.3
+      # Compared with what is deployed, not with the previous push: a commit whose deployment failed is never forgotten.
+      - name: Look for changes outside the documentation
+        id: changes
+        run: |
+          build=true
+          git fetch -q --depth=1 origin production &&
+            deployed=$(git show FETCH_HEAD:k8s/kustomization.yaml | sed -n 's/.*newTag: "\([0-9a-f]\{40\}\)".*/\1/p') &&
+            git fetch -q --depth=1 origin "$deployed" &&
+            git diff --quiet "$deployed" HEAD -- . ':!docs' ':!README.md' ':!LICENSE' &&
+            build=false
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT" # registries only take lower case
+
+  # Branches build the image too, without publishing it.
+  image:
+    needs: checks
+    if: needs.checks.outputs.build == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          build-args: GIT_SHA=${{ github.sha }}
+          tags: ${{ needs.checks.outputs.image }}:${{ github.sha }}
+          push: ${{ env.PUBLISH == 'true' }}
+          labels: org.opencontainers.image.source=${{ github.event.repository.html_url }}
+
+  # Publishes the tested commit, plus its image tag. A push made with github.token starts no workflow: no loop.
+  deploy:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.is_template
+    needs: [checks, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0}
+      - name: Update the production branch
+        env:
+          IMAGE: ${{ needs.checks.outputs.image }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          sed -i -e "s|newName: .*|newName: $IMAGE|" -e "s|newTag: .*|newTag: \"$GITHUB_SHA\"|" k8s/kustomization.yaml
+          git add k8s/kustomization.yaml
+          # Same files as the tested commit, on top of the previous deployment: the branch is the deployment log.
+          previous=$(git rev-parse -q --verify origin/production || echo "$GITHUB_SHA")
+          commit=$(git commit-tree "$(git write-tree)" -p "$previous" -m "Deploy $GITHUB_SHA")
+          git push origin "$commit:refs/heads/production"
